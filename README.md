@@ -2,7 +2,9 @@
   <img src="assets/header.png" alt="AI PC Bench" width="100%">
 </p>
 
-# EXPC AI Benchmark Portable
+# AI PC Bench
+
+**Быстрый старт:** запустите `START.bat` в локальной папке Windows. В версии 0.1.2 измеряются CPU, память и накопитель. Итоги доступны в HTML, CSV и JSON. Для NPU выводятся обнаруженное устройство и справочный индекс при наличии записи в каталоге; это не измеренный результат.
 
 Portable local diagnostic package for comparative workstation analysis. Version: **0.1.2**.
 
