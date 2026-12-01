@@ -1,11 +1,27 @@
 ﻿<# EXPC AI Benchmark Portable - portable stage 3 launcher. #>
 [CmdletBinding()]
-param()
+param([string]$GuiEventPath, [switch]$SuppressReportOpen)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Continue'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $MarkerPath = Join-Path $ProjectRoot '.expc-benchmark-root'; $TempPath = Join-Path $ProjectRoot 'temp'; $LogsPath = Join-Path $ProjectRoot 'logs'; $ResultsPath = Join-Path $ProjectRoot 'results'; $ReportsPath = Join-Path $ProjectRoot 'reports'; $BackupsPath = Join-Path $ProjectRoot 'backups'; $ConfigPath = Join-Path $ProjectRoot 'config\benchmark_config.json'; $VersionPath = Join-Path $ProjectRoot 'VERSION.txt'
 $CollectorPath = Join-Path $PSScriptRoot 'Collect-SystemInfo.ps1'; $NpuPath = Join-Path $PSScriptRoot 'Get-NPUInfo.ps1'; $TestNpuPath = Join-Path $PSScriptRoot 'Test-NPU.ps1'; $NpuCatalogPath = Join-Path $ProjectRoot 'config\npu_catalog.json'; $CpuPath = Join-Path $PSScriptRoot 'Test-CPU.ps1'; $MemoryPath = Join-Path $PSScriptRoot 'Test-Memory.ps1'; $StoragePath = Join-Path $PSScriptRoot 'Test-Storage.ps1'; $BuildReportPath = Join-Path $PSScriptRoot 'Build-Report.ps1'; $BuildReportV2Path = Join-Path $PSScriptRoot 'Build-ReportV2.ps1'
+
+# Optional local event stream for the GUI. CLI operation is unchanged.
+function Send-GuiEvent([string]$Type, [string]$Stage, [object]$Data) {
+    if ($GuiEventPath) {
+        $event = @{ type=$Type; stage=$Stage; time=[DateTime]::UtcNow.ToString('o'); data=$Data }
+        [IO.File]::AppendAllText($GuiEventPath, (($event | ConvertTo-Json -Depth 14 -Compress) + "`n"), [Text.UTF8Encoding]::new($false))
+    }
+}
+function Start-GuiStage([string]$Stage) {
+    $script:guiStage = $Stage
+    $script:guiStageTimer = [Diagnostics.Stopwatch]::StartNew()
+    Send-GuiEvent 'start' $Stage $null
+}
+function Complete-GuiStage([object]$Result) {
+    Send-GuiEvent 'finish' $script:guiStage @{ seconds=$script:guiStageTimer.Elapsed.TotalSeconds; result=$Result }
+}
 
 function Test-ProjectEnvironment {
     $warnings = [System.Collections.Generic.List[string]]::new(); $errors = [System.Collections.Generic.List[string]]::new(); $storageAllowed = $false; $driveType = $null; $driveName = $null
@@ -58,15 +74,27 @@ $idleSeconds = Get-ConfigInt $config 'preflight_idle_check_seconds' 5 1 30 $conf
 
 try {
     Write-Log "Stage 3 started. Root: $ProjectRoot; Run ID: $runId"
+    Start-GuiStage 'system'
     $systemInfo = @(& $CollectorPath -RunId $runId -BenchmarkVersion $benchmarkVersion) | Select-Object -Last 1
     if ($null -eq $systemInfo -or $null -eq $systemInfo.computer) { throw 'Base system information could not be collected.' }
+    Complete-GuiStage $systemInfo
+    Start-GuiStage 'npu'
     $npuResult = @(& $NpuPath -CpuName $systemInfo.cpu.name -CatalogPath $NpuCatalogPath) | Select-Object -Last 1; $npuRuntime = @(& $TestNpuPath) | Select-Object -Last 1; if ($null -eq $npuResult) { throw 'NPU detection returned no result.' }; $npuResult.runtime_benchmark_status=$npuRuntime.runtime_benchmark_status; $npuResult.runtime_score_raw=$npuRuntime.runtime_score_raw; $npuResult.runtime_index=$npuRuntime.runtime_index; $npuResult.execution_provider=$npuRuntime.execution_provider; Write-Log "NPU detection status: $($npuResult.status)"
+    Complete-GuiStage $npuResult
+    Start-GuiStage 'preflight'
     $preflight = Get-PreflightCpuLoad -SampleCount $idleSeconds -WarningThreshold $cpuWarnPercent -Warnings $configurationWarnings; if ($preflight.cpu_warning_triggered) { $configurationWarnings.Add("Предварительная загрузка CPU составила $($preflight.cpu_load_percent)%, что выше рекомендуемого порога $cpuWarnPercent%. Это может повлиять на результат CPU-теста") }; Write-Log "Preflight CPU load: $($preflight.cpu_load_percent)% via $($preflight.cpu_load_method)"
+    Complete-GuiStage $preflight
+    Start-GuiStage 'cpu'
     $cpuResult = @(& $CpuPath -DurationSeconds $cpuSeconds) | Select-Object -Last 1; if ($null -eq $cpuResult) { throw 'CPU test returned no result.' }; Write-Log "CPU test completed: $($cpuResult.completed)"
     Start-Sleep -Seconds 3
+    Complete-GuiStage $cpuResult
+    Start-GuiStage 'memory'
     $memoryResult = @(& $MemoryPath -MemoryMaxTestMb $memoryMb) | Select-Object -Last 1; if ($null -eq $memoryResult) { throw 'Memory test returned no result.' }; Write-Log "Memory test completed: $($memoryResult.completed)"
     Start-Sleep -Seconds 3
+    Complete-GuiStage $memoryResult
+    Start-GuiStage 'storage'
     $storageResult = @(& $StoragePath -StorageTestSizeMb $storageMb -RunId $runId) | Select-Object -Last 1; if ($null -eq $storageResult) { throw 'Storage test returned no result.' }; Write-Log "Storage test completed: $($storageResult.completed)"
+    Complete-GuiStage $storageResult
     $warnings = @($configurationWarnings) + @($environment.warnings) + @($systemInfo.warnings) + @($cpuResult.warnings) + @($memoryResult.warnings) + @($storageResult.warnings)
     $errors = @($systemInfo.errors) + @($cpuResult.errors) + @($memoryResult.errors) + @($storageResult.errors)
     $status = if ($cpuResult.completed -and $memoryResult.completed -and $storageResult.completed) { 'success' } else { 'partial' }
@@ -76,6 +104,7 @@ try {
     $computerName = $result.computer.computer_name; if ([string]::IsNullOrWhiteSpace($computerName)) { $computerName = 'UNKNOWN' }; $safeName = $computerName -replace '[^A-Za-z0-9_-]', '_'; $jsonPath = Join-Path $ResultsPath "EXPC_Benchmark_Stage3_${safeName}_${dateTag}_${runId}.json"
     [IO.File]::WriteAllText($jsonPath, ($result | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false)); $null = Get-Content -LiteralPath $jsonPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     Write-Log "Benchmark JSON saved: $jsonPath"
+    Start-GuiStage 'report'
     Write-Log 'Starting report creation with Build-ReportV2.ps1.'
     $reportResult = $null; $v2Succeeded = $false; $fallbackUsed = $false
     if (Test-Path -LiteralPath $BuildReportV2Path -PathType Leaf) {
@@ -111,7 +140,9 @@ try {
     $result.warnings = @($warnings); $result.errors = @($errors); $result.status = $status
     [IO.File]::WriteAllText($jsonPath, ($result | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false)); $null = Get-Content -LiteralPath $jsonPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     $openReport = $false; $openProperty = $config.PSObject.Properties['open_report_after_finish']; if ($null -ne $openProperty) { try { $openReport = [bool]$openProperty.Value } catch { $warnings += 'open_report_after_finish was invalid; report was not opened.' } }
-    if ($openReport -and $null -ne $reportResult -and $reportResult.html_created) { try { Write-Log 'Attempting to open HTML report in the default browser.'; Start-Process -FilePath $reportResult.html_path -ErrorAction Stop; Write-Host 'Report opened in default browser.' } catch { $warnings += "Report could not be opened: $($_.Exception.Message)"; $result.warnings = @($warnings); [IO.File]::WriteAllText($jsonPath, ($result | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false)); Write-Log "WARNING: Report opening failed ($($_.Exception.Message))" } }
+    Complete-GuiStage $reportResult
+    Send-GuiEvent 'done' 'report' @{ status=$status; json=$jsonPath; csv=$reportResult.csv_path; html=$reportResult.html_path; warnings=@($warnings).Count; errors=@($errors).Count }
+    if ($openReport -and -not $SuppressReportOpen -and $null -ne $reportResult -and $reportResult.html_created) { try { Write-Log 'Attempting to open HTML report in the default browser.'; Start-Process -FilePath $reportResult.html_path -ErrorAction Stop; Write-Host 'Report opened in default browser.' } catch { $warnings += "Report could not be opened: $($_.Exception.Message)"; $result.warnings = @($warnings); [IO.File]::WriteAllText($jsonPath, ($result | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false)); Write-Log "WARNING: Report opening failed ($($_.Exception.Message))" } }
     Write-Host ''; Write-Host "EXPC AI Benchmark Portable v$benchmarkVersion" -ForegroundColor Cyan; Write-Host "`nSYSTEM"; Write-Host "Computer: $($result.computer.computer_name)"; Write-Host "CPU: $($result.cpu.name)"; Write-Host "Motherboard: $($result.motherboard.manufacturer) $($result.motherboard.product)"; Write-Host "RAM: $($result.memory.total_gb) GB"; Write-Host "GPU: $((@($result.gpus | ForEach-Object { $_.name }) -join '; '))"; Write-Host "Storage target: $($storageResult.test_path)"; Write-Host "Power plan: $($result.power_plan.name)"
     Write-Host "`nCPU BENCHMARK"; Write-Host "Threads: $($cpuResult.logical_threads_used)"; Write-Host "Duration: $($cpuResult.duration_seconds) s"; Write-Host "Operations/sec: $($cpuResult.operations_per_second)"; Write-Host "Score: $($cpuResult.score)"
     Write-Host "`nMEMORY BENCHMARK"; Write-Host "Test size: $($memoryResult.test_size_mb) MB"; Write-Host "Write: $($memoryResult.write_mbps) MB/s"; Write-Host "Copy: $($memoryResult.copy_mbps) MB/s"; Write-Host "Read: $($memoryResult.read_mbps) MB/s"; Write-Host "Effective: $($memoryResult.effective_mbps) MB/s"
@@ -119,4 +150,4 @@ try {
     Write-Host "`nFILES"; Write-Host "JSON: $jsonPath"; Write-Host "CSV: $($reportResult.csv_path)"; Write-Host "HTML: $($reportResult.html_path)"; Write-Host "Log: $logPath"
     Write-Host "`nSTATUS"; Write-Host "Status: $status"; Write-Host "Warnings: $(@($warnings).Count)"; Write-Host "Errors: $(@($errors).Count)"; Write-Host "Result JSON: $jsonPath" -ForegroundColor Green; Write-Log "Stage 4 completed with status: $status"
 }
-catch { Write-Log "ERROR: $($_.Exception.Message)"; throw }
+catch { Send-GuiEvent 'fatal' $script:guiStage $_.Exception.Message; Write-Log "ERROR: $($_.Exception.Message)"; throw }

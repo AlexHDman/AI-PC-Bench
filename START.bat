@@ -3,7 +3,13 @@ chcp 65001 >nul
 setlocal
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
-title EXPC AI Benchmark Portable
+title AI PC Bench
+
+if /I "%~1"=="--cli" goto CLI
+powershell.exe -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0scripts\Bench-UI.ps1"
+exit /b %ERRORLEVEL%
+
+:CLI
 
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Start-Benchmark.ps1"
 

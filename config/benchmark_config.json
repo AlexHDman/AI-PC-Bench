@@ -1,5 +1,5 @@
 {
-  "benchmark_version": "0.1.2",
+  "benchmark_version": "0.2",
   "npu_index_scale": 1000,
   "storage_test_size_mb": 512,
   "cpu_test_seconds": 10,
