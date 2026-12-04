@@ -4,42 +4,80 @@
 
 # AI PC Bench
 
-Портативный тест для сравнения ПК под Windows. Версия **0.1.2** измеряет производительность процессора, оперативной памяти и накопителя. Для NPU показывает модель и справочный индекс из каталога, если он доступен.
+**[Русский](#русский) · [English](#english)**
 
-**[Скачать проект в ZIP](https://github.com/AlexHDman/AI-PC-Bench/archive/HEAD.zip)**
+## Русский
 
-Распакуйте архив в локальную папку и запустите `START.bat`. Результат можно открыть как HTML-отчёт, сравнить в Excel через CSV или обработать в JSON.
+AI PC Bench **0.1.2** — портативная программа для сравнения производительности компьютеров под Windows. Она тестирует процессор, оперативную память и накопитель. Анимация выше показывает демонстрационный сценарий. Тестов GPU и ИИ в этой версии нет.
 
-Portable local diagnostic package for comparative workstation analysis. Version: **0.1.2**.
+**[Скачать ZIP](https://github.com/AlexHDman/AI-PC-Bench/archive/HEAD.zip)**
 
-v0.1.2 adds PnP/CIM-based NPU detection and an optional catalog-based NPU Rated Index. A rated index is a published TOPS reference, never a measured benchmark; the runtime NPU benchmark is deliberately `not_implemented` until v0.2.0. The portable package does not include an XLSX library, so the comparison-row export is a UTF-8 BOM CSV fallback in `reports`.
+### Запуск
 
-## Requirements and launch
+1. Распакуйте архив в локальную папку, желательно в профиле пользователя. Для Windows 10 и 11 установка и права администратора не требуются. Запускайте тест накопителя с локального диска, избегайте сетевых и UNC-путей.
+2. Запустите `START.bat`. Программа соберёт сведения о системе, выполнит тесты и сохранит результаты на компьютере.
+3. Откройте HTML-отчёт в папке `reports`. Для очистки временных файлов запустите `CLEANUP.bat`. Он удаляет только содержимое `temp`.
 
-- Windows 10 or Windows 11; installation and administrator rights are not required.
-- A local folder under the current user profile is recommended. Do not run the Storage benchmark from a network/UNC path.
-- Run `START.bat`. It collects system data, runs the safe CPU/RAM/Storage tests, and writes results locally.
-- Run `CLEANUP.bat` to remove only the contents of `temp`.
+### Результаты
 
-## Output formats
+- **HTML** — автономный отчёт, который можно передать одним файлом.
+- **CSV** — одна строка на запуск для сравнения в Excel. Кодировка UTF-8 с BOM, разделитель — точка с запятой. Экспорт в XLSX не предусмотрен.
+- **JSON** — полные данные запуска для автоматической обработки.
 
-- **JSON**: complete, structured run data for technical processing.
-- **CSV**: one Excel-ready row per run, UTF-8 BOM with semicolon delimiters.
-- **HTML**: an autonomous visual report that can be copied as a single file.
+### Как читать показатели
 
-The CPU engine uses pre-created native .NET threads, a per-thread warm-up, a synchronized Stopwatch start/end interval, and three measured passes. The reported CPU Score is the median of those passes. It is an internal EXPC comparative index: compare results produced with the same EXPC version and similar conditions; temperature, background processes, power mode, and disk state affect results.
+**CPU Score** — внутренний индекс EXPC. Программа заранее создаёт потоки .NET, прогревает каждый из них и синхронизирует начало и конец измерений с помощью `Stopwatch`. Итоговый балл — медиана трёх прогонов. Сравнивайте результаты одной версии при сходных условиях. На показатели влияют температура, фоновые процессы, режим питания и состояние диска.
 
-## Folder layout
+**NPU Rated Index** — справочная производительность нейропроцессора в TOPS. Программа определяет модель через PnP/CIM и показывает значение из каталога, если оно доступно. Версия 0.1.2 не измеряет скорость NPU. Тесты ИИ рассматриваются для версии 0.2. В комплект 0.1.x не входят модели, среды выполнения ИИ или внешние сервисы.
 
-- `scripts` — collector, tests, and report generation.
-- `config` — benchmark configuration.
-- `results` — JSON and CSV run data.
-- `reports` — autonomous HTML reports.
-- `logs` — execution logs.
-- `temp` — temporary benchmark files, including the in-project CPU compilation workspace.
-- `assets` — local CSS source.
-- `backups` — pre-change file backups.
+### Папки проекта
 
-## v0.2 direction
+| Папка | Содержимое |
+|---|---|
+| `results` | Результаты в JSON и CSV |
+| `reports` | Автономные HTML-отчёты |
+| `logs` | Журналы запусков |
+| `temp` | Временные файлы и рабочая папка компиляции теста CPU |
+| `scripts` | Сбор сведений, тесты и создание отчётов |
+| `config` | Настройки тестирования |
+| `assets` | Стили CSS и изображения |
+| `backups` | Резервные копии файлов перед изменениями |
 
-Future v0.2 work may add AI workload tests. No AI runtime, model, or external service is included in v0.1.
+## English
+
+AI PC Bench **0.1.2** is a portable Windows tool for comparing CPU, memory and storage performance across PCs. The banner shows a demo sequence. This version does not run GPU or AI benchmarks.
+
+**[Download ZIP](https://github.com/AlexHDman/AI-PC-Bench/archive/HEAD.zip)**
+
+### Getting started
+
+1. Extract the archive to a local folder, preferably under your user profile. Windows 10 and 11 require no installation or administrator privileges to run the tool. Run the storage test from a local drive. Avoid network and UNC paths.
+2. Run `START.bat` to collect system information, run the tests and save results locally.
+3. Open the HTML report in `reports`. To clear temporary files, run `CLEANUP.bat`. It removes only the contents of `temp`.
+
+### Results
+
+- **HTML** — a self-contained report you can share as a single file.
+- **CSV** — one row per run for comparison in Excel, encoded as UTF-8 with a BOM and semicolon delimiters. XLSX export is unavailable.
+- **JSON** — complete run data for automated processing.
+
+### Interpreting the scores
+
+**CPU Score** is an internal EXPC index. The engine creates .NET threads in advance, warms up each thread and synchronizes the start and end of the measurement interval using `Stopwatch`. The score is the median of three measured runs. Compare results from the same version under similar conditions. Temperature, background activity, power mode and drive health can affect results.
+
+**NPU Rated Index** is a published TOPS rating. The tool identifies the NPU via PnP/CIM and looks up its rating in the catalog when available. Version 0.1.2 does not measure NPU performance. AI workload tests are under consideration for version 0.2. The 0.1.x package includes no AI runtime, models or external services.
+
+### Project folders
+
+| Folder | Contents |
+|---|---|
+| `results` | JSON and CSV run data |
+| `reports` | Standalone HTML reports |
+| `logs` | Run logs |
+| `temp` | Temporary files and the CPU test compilation workspace |
+| `scripts` | System information collection, tests and report generation |
+| `config` | Benchmark settings |
+| `assets` | CSS and images |
+| `backups` | File backups made before changes |
+
+[↑ Русский](#русский) · [↑ English](#english)
